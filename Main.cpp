@@ -5,19 +5,24 @@
     Press F7 in game to toggle a spot light in the middle of Grove Street.
     The light points straight down and glows in the volumetric fog.
 
+    Press F8 to read the shore waves under the player: stand in the surf of a
+    beach that has waves, and it shows how high the wave is, when the next
+    crest arrives and how hard the water pushes.
+
     What this example is really showing:
 
       1. Loading the API at runtime, and running harmlessly when Proper
          Shaders is not installed at all.
       2. Creating a light and keeping its handle.
       3. Destroying it again through that handle.
+      4. Asking what the surf is doing at a point (API version 5).
 
     The only file you need from Proper Shaders is ProperShadersAPI.h, sitting
     next to this one. Nothing is linked against Proper Shaders - the API is
     resolved with GetProcAddress - so this .asi loads and runs normally on a
     machine without it.
 
-    See API.md for the full API documentation.
+    See the wiki for the full API documentation.
 
     Built with the Plugin-SDK: https://github.com/DK22Pac/plugin-sdk
 */
@@ -25,6 +30,8 @@
 #include "plugin.h"
 #include "common.h"
 #include "CMessages.h"
+
+#include <cstdio>
 
 #include "ProperShadersAPI.h"
 
@@ -40,6 +47,7 @@ public:
     static constexpr float LIGHT_Z = 17.0f;
 
     static constexpr int TOGGLE_KEY = VK_F7;
+    static constexpr int WAVE_KEY = VK_F8;
 
     // ---- State -----------------------------------------------------------
 
@@ -59,6 +67,7 @@ public:
     // KeyPressed() reports the key being HELD, so a raw test would toggle the
     // light dozens of times per second. Toggling on the rising edge instead.
     static bool ms_keyWasDown;
+    static bool ms_waveKeyWasDown;
 
     //-------------------------------------------------------------------------
     // Loading the API
@@ -179,9 +188,60 @@ public:
     }
 
     //-------------------------------------------------------------------------
+    // The shore waves under the player
+    //
+    // These calls came with API version 5, so an older Proper Shaders does not
+    // have them: PS_ApiLoad() left the pointer null, and testing it is the
+    // whole compatibility check.
+    //-------------------------------------------------------------------------
+    static void ShowWaveUnderPlayer() {
+        if (!ms_api.ShoreWavesGetWaveAt) {
+            ShowMessage("~r~This Proper Shaders has no shore waves API.");
+            return;
+        }
+
+        CPed* player = FindPlayerPed();
+        if (!player) {
+            return;
+        }
+        const CVector at = player->GetPosition();
+
+        // ALWAYS the first thing you do with a PS_ShoreWaveInfo, for the same
+        // reason as PS_LightDescInit(): it writes the structSize field.
+        PS_ShoreWaveInfo wave;
+        PS_ShoreWaveInfoInit(&wave);
+
+        // 0 means no shore waves at this point: on land, out at sea, or with
+        // the feature off. The struct is zeroed then.
+        if (!ms_api.ShoreWavesGetWaveAt(at.x, at.y, &wave)) {
+            ShowMessage("No shore waves here.");
+            return;
+        }
+
+        // push[] is the velocity the water gives what floats in it. Its part
+        // along toShore[] is positive towards the beach, negative out to sea.
+        const float push = wave.push[0] * wave.toShore[0] + wave.push[1] * wave.toShore[1];
+
+        static char text[128];
+        sprintf_s(text, "Wave %.1fm high, next crest in %.1fs, push %.1f m/s%s",
+                  wave.amplitude * 2.0f, wave.timeToCrest, push, wave.lip > 0.5f ? " ~y~LIP" : "");
+        ShowMessage(text);
+    }
+
+    //-------------------------------------------------------------------------
     // Per-frame
     //-------------------------------------------------------------------------
     static void Process() {
+        const bool waveKeyIsDown = KeyPressed(WAVE_KEY);
+        const bool waveJustPressed = waveKeyIsDown && !ms_waveKeyWasDown;
+        ms_waveKeyWasDown = waveKeyIsDown;
+        if (waveJustPressed) {
+            // The light functions being there says nothing about these ones,
+            // so this path loads the API and checks its own pointer.
+            EnsureApiLoaded();
+            ShowWaveUnderPlayer();
+        }
+
         const bool keyIsDown = KeyPressed(TOGGLE_KEY);
         const bool justPressed = keyIsDown && !ms_keyWasDown;
         ms_keyWasDown = keyIsDown;
@@ -220,3 +280,4 @@ PS_Api         ProperShadersLightExample::ms_api = {};
 bool           ProperShadersLightExample::ms_apiLoadAttempted = false;
 PS_LightHandle ProperShadersLightExample::ms_light = PS_INVALID_LIGHT;
 bool           ProperShadersLightExample::ms_keyWasDown = false;
+bool           ProperShadersLightExample::ms_waveKeyWasDown = false;

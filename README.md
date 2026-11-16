@@ -5,6 +5,9 @@ A minimal, complete Plugin-SDK mod that uses the Proper Shaders modding API.
 **Press F7 in game** to toggle a spot light in the middle of Grove Street. It points
 straight down and glows in the volumetric fog. Press it again to remove the light.
 
+**Press F8** to read the shore waves under the player: the wave's height, the time
+to the next crest and the water's push.
+
 **Full API documentation: [the wiki](https://github.com/MixMods/ProperShadersApiExample/wiki).**
 
 ## What it demonstrates
@@ -16,10 +19,13 @@ straight down and glows in the volumetric fog. Press it again to remove the ligh
 - The per-light options that matter most: spot cone, colour and intensity, and
   volumetric fog participation.
 
+- Reading the surf at a point with `PS_ShoreWavesGetWaveAt`, and changing a shore
+  wave setting with `PS_ShoreWavesSetOption`.
+
 `Main.cpp` is heavily commented and is meant to be read top to bottom — it is the
 example, not just a test.
 
-The API also has a second half this example does not touch: **state queries** — which
+The API also has a part this example does not touch: **state queries** — which
 features the user has enabled, which render pass is currently running, the shadow
 influence for the frame, and the deferred render targets themselves. See
 [State Queries](https://github.com/MixMods/ProperShadersApiExample/wiki/State-Queries)

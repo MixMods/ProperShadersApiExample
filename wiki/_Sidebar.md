@@ -15,6 +15,10 @@
 
 * [State Queries](State-Queries.md)
 
+**Shore waves**
+
+* [Shore Waves](Shore-Waves.md)
+
 **Reference**
 
 * [Requirements and Fallbacks](Requirements-and-Fallbacks.md)

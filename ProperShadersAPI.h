@@ -52,13 +52,14 @@ extern "C" {
 // to find out what the INSTALLED ProperShaders supports; a runtime version
 // lower than the one you built against means the newer entry points are
 // missing and PS_ApiLoad() will have left them null.
-#define PS_API_VERSION 4
+#define PS_API_VERSION 5
 
 // History:
 //   1  lights (PS_LightCreate ...)
 //   2  state queries (PS_GetVersion, PS_IsUsing*, buffers ...)
 //   3  PS_LIGHTFLAG_CAST_SHADOW
 //   4  PS_SetVehicleLightsEnabled / PS_GetVehicleLightsEnabled
+//   5  shore waves (PS_ShoreWaves*)
 
 //-----------------------------------------------------------------------------
 // Types
@@ -379,6 +380,89 @@ typedef PS_Texture (__cdecl *PS_GetDeferredLightingBuffer_t)(void);
 typedef PS_Texture (__cdecl *PS_GetDeferredLightsBuffer_t)(void);
 
 //-----------------------------------------------------------------------------
+// Shore waves (API version 5 and up)
+//
+// The waves that break on the beaches ([ShoreWaves] in ProperShaders -
+// Water.ini): their settings, and what the surf is doing at any point - enough
+// for a surfing mod to steer a board, score a ride or time a wave. Call all of
+// it from the game thread.
+//-----------------------------------------------------------------------------
+
+// The settings PS_ShoreWavesSetOption / GetOption take: the ini keys of the
+// same names, in the same units and limits.
+enum PS_ShoreWaveOption
+{
+    PS_SHOREWAVE_PERIOD          = 0,   // seconds between waves, 3..20
+    PS_SHOREWAVE_SPEED           = 1,   // the crests' pace over the physical one, 0.25..4
+    PS_SHOREWAVE_AMPLITUDE       = 2,   // half the swell's height offshore, metres, 0..2
+    PS_SHOREWAVE_AMPLITUDE_STORM = 3,   // extra per unit of the weather's wind, 0..2
+    PS_SHOREWAVE_VARIATION       = 4,   // 0..1
+    PS_SHOREWAVE_SURF_SLOPE      = 5,   // 0.005..0.2
+    PS_SHOREWAVE_GAMMA           = 6,   // 0.3..1.5
+    PS_SHOREWAVE_STEEPNESS       = 7,   // 0..1
+    PS_SHOREWAVE_BREAK_AMOUNT    = 8,   // 0..4
+    PS_SHOREWAVE_BREAK_SPAN      = 9,   // 0.02..1
+    PS_SHOREWAVE_PUSH            = 10,  // how strongly the waves carry what is in the water, 0..4; 0 is off
+    PS_SHOREWAVE_PUSH_LIP        = 11   // the extra shove under a falling lip, 0..4
+};
+
+// The surf at one point, right now. Versioned by structSize, as PS_LightDesc
+// is: call PS_ShoreWaveInfoInit() first; later versions only append fields.
+typedef struct PS_ShoreWaveInfo
+{
+    unsigned int structSize;
+    float weight;        // 0..1, how much of the shore waves there is here; 0 is none
+    float distance;      // metres out to sea from the beach's line
+    float along;         // metres along the beach
+    float toShore[2];    // the way the waves travel, a unit vector (x, y)
+    float height;        // metres the shore waves lift the water here, over the sea's own surface
+    float amplitude;     // half the height, trough to crest, of the wave at this point, metres
+    float phase;         // 0..1 between two crests: 0 one has just passed, 1 the next arrives
+    float timeToCrest;   // seconds until that next crest is here
+    float crestSpeed;    // metres a second the crests travel at here, along toShore
+    float breaking;      // the nearer crest: 0 unbroken .. 1 a bore
+    float stage;         // the nearer crest's break: < 0 shoaling, 0..1 its lip in the air, > 1 a bore
+    float lip;           // 0..1, how much lip is over this point right now
+    float push[3];       // metres a second the water carries what is in it (x, y, z): the push
+                         // Proper Shaders itself applies to swimmers, boats and objects
+    int   wave;          // the number of the crest that has just passed; the next is wave + 1.
+                         // The same number for the same wave anywhere on the beach - until it
+                         // wraps, after 256 waves.
+} PS_ShoreWaveInfo;
+
+static __inline void PS_ShoreWaveInfoInit(PS_ShoreWaveInfo* info)
+{
+    unsigned char* p = (unsigned char*)info;
+    unsigned int   i;
+    for (i = 0; i < (unsigned int)sizeof(PS_ShoreWaveInfo); ++i) p[i] = 0;
+    info->structSize = (unsigned int)sizeof(PS_ShoreWaveInfo);
+}
+
+// Sets one setting, clamped to its limits. It holds over the ini - a settings
+// reload included - until PS_ShoreWavesResetOption. Returns 1, or 0 for an
+// unknown option. Takes effect from the next frame; changing the period or
+// the speed moves the waves that are already on their way.
+typedef int (__cdecl *PS_ShoreWavesSetOption_t)(int option, float value);
+
+// Reads the value in use - the ini's, or the one set over it. Returns 1, or 0
+// for an unknown option or a null pointer.
+typedef int (__cdecl *PS_ShoreWavesGetOption_t)(int option, float* value);
+
+// Gives one setting back to the ini; -1 gives them all back.
+typedef void (__cdecl *PS_ShoreWavesResetOption_t)(int option);
+
+// 1 while the shore waves run: enabled, with the simulated sea, and a beach
+// near the camera.
+typedef int (__cdecl *PS_ShoreWavesIsActive_t)(void);
+
+// The surf at world (x, y). Returns 1 and fills info where there are shore
+// waves; returns 0 and zeroes it (structSize kept) anywhere else - on land,
+// out at sea, far from the camera (the waves exist within about a kilometre of
+// it) or with the shore waves off. Cheap enough to call a few dozen times a
+// frame.
+typedef int (__cdecl *PS_ShoreWavesGetWaveAt_t)(float x, float y, PS_ShoreWaveInfo* info);
+
+//-----------------------------------------------------------------------------
 // Loader
 //-----------------------------------------------------------------------------
 
@@ -409,6 +493,13 @@ typedef struct PS_Api
     // Vehicle lights switch (API version 4 and up)
     PS_SetVehicleLightsEnabled_t SetVehicleLightsEnabled;
     PS_GetVehicleLightsEnabled_t GetVehicleLightsEnabled;
+
+    // Shore waves (API version 5 and up)
+    PS_ShoreWavesSetOption_t        ShoreWavesSetOption;
+    PS_ShoreWavesGetOption_t        ShoreWavesGetOption;
+    PS_ShoreWavesResetOption_t      ShoreWavesResetOption;
+    PS_ShoreWavesIsActive_t         ShoreWavesIsActive;
+    PS_ShoreWavesGetWaveAt_t        ShoreWavesGetWaveAt;
 
     // State queries (API version 2 and up)
     PS_GetVersion_t                 GetVersion;
@@ -517,6 +608,12 @@ static __inline int PS_ApiLoad(PS_Api* api)
 
     api->SetVehicleLightsEnabled = (PS_SetVehicleLightsEnabled_t)GetProcAddress(module, "PS_SetVehicleLightsEnabled");
     api->GetVehicleLightsEnabled = (PS_GetVehicleLightsEnabled_t)GetProcAddress(module, "PS_GetVehicleLightsEnabled");
+
+    api->ShoreWavesSetOption   = (PS_ShoreWavesSetOption_t)  GetProcAddress(module, "PS_ShoreWavesSetOption");
+    api->ShoreWavesGetOption   = (PS_ShoreWavesGetOption_t)  GetProcAddress(module, "PS_ShoreWavesGetOption");
+    api->ShoreWavesResetOption = (PS_ShoreWavesResetOption_t)GetProcAddress(module, "PS_ShoreWavesResetOption");
+    api->ShoreWavesIsActive    = (PS_ShoreWavesIsActive_t)   GetProcAddress(module, "PS_ShoreWavesIsActive");
+    api->ShoreWavesGetWaveAt   = (PS_ShoreWavesGetWaveAt_t)  GetProcAddress(module, "PS_ShoreWavesGetWaveAt");
 
     api->GetVersion                 = (PS_GetVersion_t)                 GetProcAddress(module, "PS_GetVersion");
     api->IsInitialized              = (PS_IsInitialized_t)              GetProcAddress(module, "PS_IsInitialized");
