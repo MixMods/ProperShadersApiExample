@@ -125,3 +125,45 @@ The five `Deferred*` buffers are null unless the deferred renderer is on.
   take the renderer down with it.
 
 Reading one outside a render hook is meaningless, and writing to one is not supported.
+
+### `IDirect3DCubeTexture9* PS_GetReflectionCubemap(void)`
+
+**Requires API version 7.** The global reflections capture: a cube map of the world
+around the camera, typed as `PS_CubeTexture`. The borrowed pointer rules above apply.
+
+- It is always a finished capture, with all six faces and every mip level. Higher
+  levels stand in for rougher surfaces.
+- Look it up with a **world-space** direction, z up, exactly as it is.
+- The colors are as displayed (gamma, `0..1`). Read the size and format with
+  `GetLevelDesc()`.
+- Two captures take turns, so the pointer changes even without a device reset.
+
+```hlsl
+float3 R = reflect(viewDir, worldNormal);   // viewDir: from the camera to the pixel
+float3 reflection = texCUBElod(samReflection, float4(R, mipLevel)).rgb;
+```
+
+It is null when Global Reflections is off, before the first capture is finished, and
+always with the DirectX 12 renderer. There the cube lives in the renderer's own 64-bit
+process, and no Direct3D 9 texture of it exists. Use the panorama below to support both
+renderers.
+
+### `IDirect3DTexture9* PS_GetReflectionPanorama(void)`
+
+**Requires API version 7.** The same capture unwrapped to one 512x256 2D texture, with
+**both renderers**. The borrowed pointer rules above apply.
+
+For a world-space direction of length 1, z up:
+
+```cpp
+float u = atan2f(y, x) / (2.0f * 3.14159265f) + 0.5f;
+float v = acosf(z) / 3.14159265f;
+```
+
+- **Call it every frame you use it.** It is only kept up to date while it is asked for,
+  and stops updating half a second after the last call.
+- The first calls return null, until it has been drawn. It is also null when Global
+  Reflections is off.
+- Draw with it like with any other texture of the game. With the DirectX 12 renderer it
+  has a single mip level, cannot be locked, and custom pixel shaders of other mods do
+  not run there.

@@ -52,7 +52,7 @@ extern "C" {
 // to find out what the INSTALLED ProperShaders supports; a runtime version
 // lower than the one you built against means the newer entry points are
 // missing and PS_ApiLoad() will have left them null.
-#define PS_API_VERSION 6
+#define PS_API_VERSION 7
 
 // History:
 //   1  lights (PS_LightCreate ...)
@@ -61,6 +61,7 @@ extern "C" {
 //   4  PS_SetVehicleLightsEnabled / PS_GetVehicleLightsEnabled
 //   5  shore waves (PS_ShoreWaves*)
 //   6  reading every deferred light (PS_DeferredLight*)
+//   7  the global reflections (PS_GetReflectionCubemap, PS_GetReflectionPanorama)
 
 //-----------------------------------------------------------------------------
 // Types
@@ -80,8 +81,11 @@ typedef unsigned int PS_LightHandle;
 #ifdef __cplusplus
 struct IDirect3DTexture9;
 typedef IDirect3DTexture9* PS_Texture;
+struct IDirect3DCubeTexture9;
+typedef IDirect3DCubeTexture9* PS_CubeTexture;
 #else
 typedef void* PS_Texture;
+typedef void* PS_CubeTexture;
 #endif
 
 // PS_LightDesc::type
@@ -458,6 +462,39 @@ typedef PS_Texture (__cdecl *PS_GetDeferredEmissiveBuffer_t)(void);
 typedef PS_Texture (__cdecl *PS_GetDeferredLightingBuffer_t)(void);
 typedef PS_Texture (__cdecl *PS_GetDeferredLightsBuffer_t)(void);
 
+// The global reflections capture: a cube map of the world around the camera
+// (API version 7 and up). The same borrowed pointer rules as above, and always
+// a finished capture: all six faces, with every mip level.
+//
+// Look it up with a WORLD space direction, z up, exactly as it is: no axis
+// swap. The colors are as displayed (gamma, 0..1). Higher mip levels stand in
+// for rougher surfaces. Read the size and format with GetLevelDesc().
+//
+// Two captures take turns, so the pointer changes even without a reset.
+//
+// Null when global reflections are off, before the first capture is finished,
+// and always with the DirectX 12 renderer: there the cube lives in the
+// renderer's own 64-bit process and no Direct3D 9 texture of it exists. Use the
+// panorama below to support both renderers.
+typedef PS_CubeTexture (__cdecl *PS_GetReflectionCubemap_t)(void);
+
+// The same capture unwrapped to one 512x256 2D texture, with BOTH renderers
+// (API version 7 and up). The borrowed pointer rules above apply.
+//
+// For a WORLD space direction (x, y, z) of length 1, z up:
+//     u = atan2(y, x) / (2 * pi) + 0.5
+//     v = acos(z) / pi
+//
+// It is only kept up to date while it is asked for, so call this every frame
+// you use it. The first calls return null until it has been drawn; it stops
+// updating half a second after the last call. Also null when global
+// reflections are off.
+//
+// Draw with it like with any other texture of the game. With the DirectX 12
+// renderer it has a single mip level, cannot be locked, and custom pixel
+// shaders of other mods do not run there.
+typedef PS_Texture (__cdecl *PS_GetReflectionPanorama_t)(void);
+
 //-----------------------------------------------------------------------------
 // Shore waves (API version 5 and up)
 //
@@ -623,6 +660,10 @@ typedef struct PS_Api
     PS_GetDeferredEmissiveBuffer_t  GetDeferredEmissiveBuffer;
     PS_GetDeferredLightingBuffer_t  GetDeferredLightingBuffer;
     PS_GetDeferredLightsBuffer_t    GetDeferredLightsBuffer;
+
+    // Global reflections (API version 7 and up)
+    PS_GetReflectionCubemap_t       GetReflectionCubemap;
+    PS_GetReflectionPanorama_t      GetReflectionPanorama;
 } PS_Api;
 
 // Fills desc with defaults: a white omnidirectional lamp, 10 units across,
@@ -739,6 +780,9 @@ static __inline int PS_ApiLoad(PS_Api* api)
     api->GetDeferredEmissiveBuffer  = (PS_GetDeferredEmissiveBuffer_t)  GetProcAddress(module, "PS_GetDeferredEmissiveBuffer");
     api->GetDeferredLightingBuffer  = (PS_GetDeferredLightingBuffer_t)  GetProcAddress(module, "PS_GetDeferredLightingBuffer");
     api->GetDeferredLightsBuffer    = (PS_GetDeferredLightsBuffer_t)    GetProcAddress(module, "PS_GetDeferredLightsBuffer");
+
+    api->GetReflectionCubemap       = (PS_GetReflectionCubemap_t)       GetProcAddress(module, "PS_GetReflectionCubemap");
+    api->GetReflectionPanorama      = (PS_GetReflectionPanorama_t)      GetProcAddress(module, "PS_GetReflectionPanorama");
 
     return 1;
 }
