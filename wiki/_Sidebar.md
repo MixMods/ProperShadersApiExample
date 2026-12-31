@@ -9,6 +9,7 @@
 * [Lights](Lights.md)
 * [Light Function Reference](Light-Function-Reference.md)
 * [Light Examples](Light-Examples.md)
+* [Reading the Deferred Lights](Deferred-Lights.md)
 * [Budgets and Limits](Budgets-and-Limits.md)
 
 **State**

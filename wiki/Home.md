@@ -3,11 +3,13 @@
 **Note: Keep in mind that this documentation is written almost entirely by AI (because I hate writing wikis/documentation).**
 
 Proper Shaders exposes a C API so other mods (`.asi` / `.dll`) can work with its
-renderer. It currently covers three things:
+renderer. It currently covers four things:
 
 - **[Lights](Lights.md)** — point and spot lights you create, move, recolour and
   remove at runtime, with per-light control over how they interact with volumetric
   fog and volumetric light beams.
+- **[Reading the deferred lights](Deferred-Lights.md)** — every light in the scene,
+  whoever made it: position, cone, colour, brightness, what it hangs off.
 - **[State queries](State-Queries.md)** — what Proper Shaders is doing right now:
   which features the user has on, which pass is rendering, and the render targets
   themselves.
@@ -19,7 +21,7 @@ The API is resolved at runtime with `GetProcAddress`. Nothing is linked, so a mo
 using it still loads and runs normally on a machine where Proper Shaders is not
 installed — the effects simply do not appear.
 
-**Current API version: 5**
+**Current API version: 6**
 
 ---
 
@@ -59,6 +61,7 @@ if (PS_ApiLoad(&ps)) {
 | [Lights](Lights.md) | Creating lights, and every field of `PS_LightDesc`. |
 | [Light Function Reference](Light-Function-Reference.md) | Every light entry point. |
 | [Light Examples](Light-Examples.md) | Worked examples for common cases. |
+| [Reading the Deferred Lights](Deferred-Lights.md) | Every light in the scene, with its cone, colour and source. |
 | [Budgets and Limits](Budgets-and-Limits.md) | How many lights you get, and what happens past that. |
 | [State Queries](State-Queries.md) | Enabled features, current render pass, render targets. |
 | [Shore Waves](Shore-Waves.md) | The beach waves: their settings, and the surf at any point. |

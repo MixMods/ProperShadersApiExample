@@ -8,6 +8,9 @@ straight down and glows in the volumetric fog. Press it again to remove the ligh
 **Press F8** to read the shore waves under the player: the wave's height, the time
 to the next crest and the water's push.
 
+**Press F9** to read the lights around the player: how many there are, how many are
+spot lights, and what the nearest one is.
+
 **Full API documentation: [the wiki](https://github.com/MixMods/ProperShadersApiExample/wiki).**
 
 ## What it demonstrates
@@ -21,6 +24,7 @@ to the next crest and the water's push.
 
 - Reading the surf at a point with `PS_ShoreWavesGetWaveAt`, and changing a shore
   wave setting with `PS_ShoreWavesSetOption`.
+- Reading every light Proper Shaders draws with `PS_DeferredLightGet`.
 
 `Main.cpp` is heavily commented and is meant to be read top to bottom — it is the
 example, not just a test.

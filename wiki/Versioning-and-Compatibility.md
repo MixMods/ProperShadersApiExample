@@ -11,7 +11,8 @@
   the fields in your copy of the header. `PS_LightDescInit` is the only thing that
   should write it.
 - **`PS_ShoreWaveInfo` follows the same rule**, with `PS_ShoreWaveInfoInit` as the
-  only thing that writes its `structSize`.
+  only thing that writes its `structSize`. So does `PS_DeferredLightInfo`, with
+  `PS_DeferredLightInfoInit`.
 - **`PS_GetApiVersion` never changes.** It is the one export you can rely on to
   discover everything else.
 
@@ -46,3 +47,4 @@ is ever backported.
 | 3 | `PS_LIGHTFLAG_CAST_SHADOW`: a light can ask for a shadow. |
 | 4 | `PS_SetVehicleLightsEnabled` / `PS_GetVehicleLightsEnabled`: switch off the vehicle lights Proper Shaders adds. |
 | 5 | [Shore waves](Shore-Waves.md): settings, and the surf at any point (`PS_ShoreWaves*`). |
+| 6 | [Reading the deferred lights](Deferred-Lights.md) (`PS_DeferredLight*`). |

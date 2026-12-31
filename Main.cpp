@@ -9,6 +9,9 @@
     beach that has waves, and it shows how high the wave is, when the next
     crest arrives and how hard the water pushes.
 
+    Press F9 to read the lights around the player: how many there are, how many
+    of them are spot lights, and what the nearest one is.
+
     What this example is really showing:
 
       1. Loading the API at runtime, and running harmlessly when Proper
@@ -16,6 +19,7 @@
       2. Creating a light and keeping its handle.
       3. Destroying it again through that handle.
       4. Asking what the surf is doing at a point (API version 5).
+      5. Reading every light Proper Shaders draws (API version 6).
 
     The only file you need from Proper Shaders is ProperShadersAPI.h, sitting
     next to this one. Nothing is linked against Proper Shaders - the API is
@@ -48,6 +52,7 @@ public:
 
     static constexpr int TOGGLE_KEY = VK_F7;
     static constexpr int WAVE_KEY = VK_F8;
+    static constexpr int LIGHTS_KEY = VK_F9;
 
     // ---- State -----------------------------------------------------------
 
@@ -68,6 +73,7 @@ public:
     // light dozens of times per second. Toggling on the rising edge instead.
     static bool ms_keyWasDown;
     static bool ms_waveKeyWasDown;
+    static bool ms_lightsKeyWasDown;
 
     //-------------------------------------------------------------------------
     // Loading the API
@@ -229,6 +235,66 @@ public:
     }
 
     //-------------------------------------------------------------------------
+    // The lights around the player
+    //
+    // These calls came with API version 6, so test the pointer here too. They
+    // give every light of the frame, not only the ones made with LightCreate:
+    // the map's lamps, vehicles, explosions, other mods.
+    //-------------------------------------------------------------------------
+    static void ShowLightsAroundPlayer() {
+        if (!ms_api.DeferredLightGetCount || !ms_api.DeferredLightGet) {
+            ShowMessage("~r~This Proper Shaders cannot list its lights.");
+            return;
+        }
+
+        CPed* player = FindPlayerPed();
+        if (!player) {
+            return;
+        }
+        const CVector at = player->GetPosition();
+
+        // Writes the structSize field, as with the other structs. Once is
+        // enough: DeferredLightGet() keeps it.
+        PS_DeferredLightInfo light;
+        PS_DeferredLightInfoInit(&light);
+
+        // The list belongs to this frame. Do not keep an index, or the entity
+        // pointer, for the next one.
+        const int count = ms_api.DeferredLightGetCount();
+        int spots = 0;
+        int nearestSource = -1;
+        float nearestDistance = 0.0f;
+        for (int i = 0; i < count; i++) {
+            if (!ms_api.DeferredLightGet(i, &light)) {
+                continue;
+            }
+            // direction[] and spotAngle have the cone of these.
+            if (light.type == PS_LIGHT_SPOT) {
+                spots++;
+            }
+            const CVector to(light.position[0] - at.x, light.position[1] - at.y, light.position[2] - at.z);
+            const float distance = to.Magnitude();
+            if (nearestSource < 0 || distance < nearestDistance) {
+                nearestSource = light.source;
+                nearestDistance = distance;
+            }
+        }
+
+        if (nearestSource < 0) {
+            ShowMessage("No lights around.");
+            return;
+        }
+
+        static const char* const names[] = { "game", "vehicle", "searchlight", "explosion", "gun flash", "mod" };
+        // A later version may have sources this header does not know.
+        const char* name = nearestSource < 6 ? names[nearestSource] : "other";
+
+        static char text[128];
+        sprintf_s(text, "%d lights, %d spots, nearest %.1fm away (%s)", count, spots, nearestDistance, name);
+        ShowMessage(text);
+    }
+
+    //-------------------------------------------------------------------------
     // Per-frame
     //-------------------------------------------------------------------------
     static void Process() {
@@ -240,6 +306,14 @@ public:
             // so this path loads the API and checks its own pointer.
             EnsureApiLoaded();
             ShowWaveUnderPlayer();
+        }
+
+        const bool lightsKeyIsDown = KeyPressed(LIGHTS_KEY);
+        const bool lightsJustPressed = lightsKeyIsDown && !ms_lightsKeyWasDown;
+        ms_lightsKeyWasDown = lightsKeyIsDown;
+        if (lightsJustPressed) {
+            EnsureApiLoaded();
+            ShowLightsAroundPlayer();
         }
 
         const bool keyIsDown = KeyPressed(TOGGLE_KEY);
@@ -281,3 +355,4 @@ bool           ProperShadersLightExample::ms_apiLoadAttempted = false;
 PS_LightHandle ProperShadersLightExample::ms_light = PS_INVALID_LIGHT;
 bool           ProperShadersLightExample::ms_keyWasDown = false;
 bool           ProperShadersLightExample::ms_waveKeyWasDown = false;
+bool           ProperShadersLightExample::ms_lightsKeyWasDown = false;

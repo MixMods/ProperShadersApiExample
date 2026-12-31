@@ -52,7 +52,7 @@ extern "C" {
 // to find out what the INSTALLED ProperShaders supports; a runtime version
 // lower than the one you built against means the newer entry points are
 // missing and PS_ApiLoad() will have left them null.
-#define PS_API_VERSION 5
+#define PS_API_VERSION 6
 
 // History:
 //   1  lights (PS_LightCreate ...)
@@ -60,6 +60,7 @@ extern "C" {
 //   3  PS_LIGHTFLAG_CAST_SHADOW
 //   4  PS_SetVehicleLightsEnabled / PS_GetVehicleLightsEnabled
 //   5  shore waves (PS_ShoreWaves*)
+//   6  reading every deferred light (PS_DeferredLight*)
 
 //-----------------------------------------------------------------------------
 // Types
@@ -259,6 +260,84 @@ typedef int (__cdecl *PS_LightGetCapacity_t)(void);
 // Call it from the game thread. Requires API version 4.
 typedef void (__cdecl *PS_SetVehicleLightsEnabled_t)(int enabled);
 typedef int  (__cdecl *PS_GetVehicleLightsEnabled_t)(void);
+
+//-----------------------------------------------------------------------------
+// Reading the deferred lights (API version 6 and up)
+//
+// Every light Proper Shaders lights the world with, whoever asked for it: the
+// map's lamps, vehicles, searchlights, explosions, gun flashes and the lights
+// of PS_LightCreate. For a mod that draws or detects lights and wants more than
+// the game's own array has - which spot lights are, their cones, their final
+// brightness, what they hang off.
+//
+//     PS_DeferredLightInfo light;
+//     int i, count = ps.DeferredLightGetCount();
+//     PS_DeferredLightInfoInit(&light);          // once is enough
+//     for (i = 0; i < count; ++i)
+//         if (ps.DeferredLightGet(i, &light)) { ... }
+//
+// The list is gathered once per frame, when the scene's lights are drawn. Read
+// before that, it is the previous frame's. An index means nothing in another
+// frame. Call it from the game thread.
+//
+// The game's own array (CPointLights::aLights and NumLights) stays filled too,
+// with the nearest lights that fit in it, 32 unless a limit adjuster changed it.
+//-----------------------------------------------------------------------------
+
+// PS_DeferredLightInfo::source. Later versions may add to these.
+enum PS_DeferredLightSource
+{
+    PS_DEFERREDLIGHT_GAME         = 0,  // the map's lamps, fires and whatever else goes through CPointLights::AddLight
+    PS_DEFERREDLIGHT_VEHICLE      = 1,  // headlights, taillights and the lights of the vehicle's model
+    PS_DEFERREDLIGHT_SEARCHLIGHT  = 2,  // the spot under a searchlight
+    PS_DEFERREDLIGHT_EXPLOSION    = 3,
+    PS_DEFERREDLIGHT_MUZZLE_FLASH = 4,
+    PS_DEFERREDLIGHT_API          = 5   // PS_LightCreate; see handle
+};
+
+// PS_DeferredLightInfo::flags - bit field.
+enum PS_DeferredLightFlags
+{
+    // It reaches the camera's view, so it was drawn. The others were left out.
+    PS_DEFERREDLIGHTFLAG_VISIBLE     = 1u << 0,
+
+    // It asks for a shadow. Only the nearest that ask get one.
+    PS_DEFERREDLIGHTFLAG_CAST_SHADOW = 1u << 1
+};
+
+// One light. Versioned by structSize, as PS_LightDesc is: call
+// PS_DeferredLightInfoInit() first; later versions only append fields.
+typedef struct PS_DeferredLightInfo
+{
+    unsigned int structSize;
+    int          type;          // PS_LightType
+    int          source;        // PS_DeferredLightSource
+    unsigned int flags;         // PS_DeferredLightFlags
+    float        position[3];   // GTA world space
+    float        direction[3];  // the cone's axis, pointing away from the light, a unit vector; zero for a point light
+    float        radius;        // where the light has fallen off to nothing
+    float        color[3];      // linear RGB, 0..1
+    float        intensity;     // multiplies color: the user's settings and the map's tweaks are in it already
+    float        spotAngle;     // outer half-angle of the cone, in degrees; 0 for a point light
+    void*        entity;        // the CEntity it hangs off, or null when there is none or it is not known.
+                                // Good for this frame only: the game may delete the entity later
+    PS_LightHandle handle;      // for PS_DEFERREDLIGHT_API; PS_INVALID_LIGHT for the others
+} PS_DeferredLightInfo;
+
+static __inline void PS_DeferredLightInfoInit(PS_DeferredLightInfo* info)
+{
+    unsigned char* p = (unsigned char*)info;
+    unsigned int   i;
+    for (i = 0; i < (unsigned int)sizeof(PS_DeferredLightInfo); ++i) p[i] = 0;
+    info->structSize = (unsigned int)sizeof(PS_DeferredLightInfo);
+}
+
+// How many there are; 0 with the deferred lights off.
+typedef int (__cdecl *PS_DeferredLightGetCount_t)(void);
+
+// Fills info with light number index, from 0 to the count less one. Returns 1,
+// or 0 for any other index, and zeroes info then (structSize kept).
+typedef int (__cdecl *PS_DeferredLightGet_t)(int index, PS_DeferredLightInfo* info);
 
 //-----------------------------------------------------------------------------
 // State queries
@@ -494,6 +573,10 @@ typedef struct PS_Api
     PS_SetVehicleLightsEnabled_t SetVehicleLightsEnabled;
     PS_GetVehicleLightsEnabled_t GetVehicleLightsEnabled;
 
+    // Reading the deferred lights (API version 6 and up)
+    PS_DeferredLightGetCount_t      DeferredLightGetCount;
+    PS_DeferredLightGet_t           DeferredLightGet;
+
     // Shore waves (API version 5 and up)
     PS_ShoreWavesSetOption_t        ShoreWavesSetOption;
     PS_ShoreWavesGetOption_t        ShoreWavesGetOption;
@@ -608,6 +691,9 @@ static __inline int PS_ApiLoad(PS_Api* api)
 
     api->SetVehicleLightsEnabled = (PS_SetVehicleLightsEnabled_t)GetProcAddress(module, "PS_SetVehicleLightsEnabled");
     api->GetVehicleLightsEnabled = (PS_GetVehicleLightsEnabled_t)GetProcAddress(module, "PS_GetVehicleLightsEnabled");
+
+    api->DeferredLightGetCount = (PS_DeferredLightGetCount_t)GetProcAddress(module, "PS_DeferredLightGetCount");
+    api->DeferredLightGet      = (PS_DeferredLightGet_t)     GetProcAddress(module, "PS_DeferredLightGet");
 
     api->ShoreWavesSetOption   = (PS_ShoreWavesSetOption_t)  GetProcAddress(module, "PS_ShoreWavesSetOption");
     api->ShoreWavesGetOption   = (PS_ShoreWavesGetOption_t)  GetProcAddress(module, "PS_ShoreWavesGetOption");
