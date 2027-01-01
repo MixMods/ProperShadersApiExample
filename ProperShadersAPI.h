@@ -52,7 +52,7 @@ extern "C" {
 // to find out what the INSTALLED ProperShaders supports; a runtime version
 // lower than the one you built against means the newer entry points are
 // missing and PS_ApiLoad() will have left them null.
-#define PS_API_VERSION 7
+#define PS_API_VERSION 8
 
 // History:
 //   1  lights (PS_LightCreate ...)
@@ -62,6 +62,7 @@ extern "C" {
 //   5  shore waves (PS_ShoreWaves*)
 //   6  reading every deferred light (PS_DeferredLight*)
 //   7  the global reflections (PS_GetReflectionCubemap, PS_GetReflectionPanorama)
+//   8  PS_IsUsingDX12
 
 //-----------------------------------------------------------------------------
 // Types
@@ -296,7 +297,8 @@ enum PS_DeferredLightSource
     PS_DEFERREDLIGHT_SEARCHLIGHT  = 2,  // the spot under a searchlight
     PS_DEFERREDLIGHT_EXPLOSION    = 3,
     PS_DEFERREDLIGHT_MUZZLE_FLASH = 4,
-    PS_DEFERREDLIGHT_API          = 5   // PS_LightCreate; see handle
+    PS_DEFERREDLIGHT_API          = 5,  // PS_LightCreate; see handle
+    PS_DEFERREDLIGHT_EXTRA        = 6   // a lamp of an "ExtraLights" section of a .psjson
 };
 
 // PS_DeferredLightInfo::flags - bit field.
@@ -383,6 +385,15 @@ typedef int (__cdecl *PS_IsUsingDeferredLights_t)(void);
 typedef int (__cdecl *PS_IsUsingGlobalReflections_t)(void);
 typedef int (__cdecl *PS_IsUsingHDR_t)(void);
 typedef int (__cdecl *PS_IsUsingReversedDepthBuffer_t)(void);
+
+// Returns 1 while the DirectX 12 renderer draws the game, 0 with DirectX 9 or
+// with the mod disabled (API version 8 and up). It is what really runs: 0 too
+// when DirectX 12 was chosen in the ini but could not start.
+//
+// Decided while ProperShaders.asi loads, and it never changes after that. With
+// DirectX 12 the textures and buffers of the game live in the renderer's own
+// 64-bit process, and custom shaders of other mods do not run.
+typedef int (__cdecl *PS_IsUsingDX12_t)(void);
 
 // Directional (sun/moon) shadows specifically.
 typedef int (__cdecl *PS_IsUsingGlobalShadows_t)(void);
@@ -664,6 +675,9 @@ typedef struct PS_Api
     // Global reflections (API version 7 and up)
     PS_GetReflectionCubemap_t       GetReflectionCubemap;
     PS_GetReflectionPanorama_t      GetReflectionPanorama;
+
+    // The renderer in use (API version 8 and up)
+    PS_IsUsingDX12_t                IsUsingDX12;
 } PS_Api;
 
 // Fills desc with defaults: a white omnidirectional lamp, 10 units across,
@@ -783,6 +797,8 @@ static __inline int PS_ApiLoad(PS_Api* api)
 
     api->GetReflectionCubemap       = (PS_GetReflectionCubemap_t)       GetProcAddress(module, "PS_GetReflectionCubemap");
     api->GetReflectionPanorama      = (PS_GetReflectionPanorama_t)      GetProcAddress(module, "PS_GetReflectionPanorama");
+
+    api->IsUsingDX12                = (PS_IsUsingDX12_t)                GetProcAddress(module, "PS_IsUsingDX12");
 
     return 1;
 }

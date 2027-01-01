@@ -49,3 +49,4 @@ is ever backported.
 | 5 | [Shore waves](Shore-Waves.md): settings, and the surf at any point (`PS_ShoreWaves*`). |
 | 6 | [Reading the deferred lights](Deferred-Lights.md) (`PS_DeferredLight*`). |
 | 7 | [`PS_GetReflectionCubemap` and `PS_GetReflectionPanorama`](State-Queries.md): the global reflections. |
+| 8 | [`PS_IsUsingDX12`](State-Queries.md): which renderer draws the game. |

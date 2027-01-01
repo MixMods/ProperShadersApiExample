@@ -52,6 +52,21 @@ shadows will not apply to it.
 | `int PS_GetVehiclePipeline(void)` | `0` = PC unlit, `1` = PS2 lit, `2` = Modern PBR |
 | `int PS_GetSkinPipeline(void)` | `0` = PC unlit, `1` = PC lit |
 
+### `int PS_IsUsingDX12(void)`
+
+**Requires API version 8.** `1` while the DirectX 12 renderer draws the game, `0` with
+DirectX 9 or with the mod disabled. It says what really runs: also `0` when DirectX 12 was
+chosen in the ini but could not start.
+
+It is decided while `ProperShaders.asi` loads and never changes after that, not even on a
+settings reload. With DirectX 12 the textures and buffers of the game live in the
+renderer's own 64-bit process, and custom shaders of other mods do not run.
+
+```cpp
+// Null on a build older than API version 8.
+const bool dx12 = ps.IsUsingDX12 && ps.IsUsingDX12();
+```
+
 ## Current render pass
 
 | Function | |
